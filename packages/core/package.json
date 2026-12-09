@@ -1,0 +1,21 @@
+{
+  "name": "@bureau/core",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Règles métier critiques (TND millimes, TUA, Art. 11, commissions/RAS, rapprochement bordereaux) – Tunisie",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/postbuild.cjs",
+    "test": "node --test --experimental-strip-types \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.0",
+    "typescript": "5.8.3"
+  },
+  "engines": {
+    "node": ">=22.6"
+  }
+}

@@ -1,0 +1,1161 @@
+// =============================================================================
+//  Modèle de données — SaaS Cabinet d'Agent Général d'Assurance (Tunisie)
+//  PostgreSQL 16 · Prisma 5
+//
+//  Conventions :
+//   - Montants : BigInt en MILLIMES (1 DT = 1 000). Jamais de Float/Decimal flottant.
+//   - Taux : Int en points de base (1 % = 100 bps).
+//   - Dates métier (échéances, délais légaux) : @db.Date (date civile Africa/Tunis).
+//   - Horodatages techniques : @db.Timestamptz(3).
+//   - Multi-tenant : chaque table porte `agenceId` + Row Level Security PostgreSQL
+//     (policy `agence_id = current_setting('app.agence_id')::uuid`), voir docs/01.
+//   - Données sensibles (n° CIN, données de santé) : chiffrées au niveau colonne
+//     (pgcrypto / enveloppe KMS) → stockées en Bytes + empreinte HMAC pour recherche.
+// =============================================================================
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL") // rôle applicatif bureau_app : soumis au cloisonnement RLS
+  directUrl  = env("DIRECT_URL") // propriétaire du schéma : migrations, seed, tâches système
+  extensions = [pgcrypto, citext]
+}
+
+// -----------------------------------------------------------------------------
+//  1. AGENCE, MANDATS, UTILISATEURS, RBAC
+// -----------------------------------------------------------------------------
+
+model Agence {
+  id                 String              @id @default(uuid()) @db.Uuid
+  raisonSociale      String
+  matriculeFiscal    String              @unique
+  numeroRegistreCGA  String              @unique // inscription au registre du CGA
+  regimeFiscal       String // détermine le taux de RAS applicable (paramètre)
+  tauxRasBps         Int                 @default(1500)
+  adresse            Json
+  telephone          String?
+  emailContact       String?
+  statut             StatutAgence        @default(ACTIVE)
+  configureeLe       DateTime?           @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  baremes            BaremeCommission[]
+  messages           MessageSortant[]
+  parametresMessages ParametresMessages?
+
+  mandats      Mandat[]
+  utilisateurs Utilisateur[]
+  clients      Client[]
+  comptes      CompteTresorerie[]
+}
+
+/// Mandat d'agent général auprès d'une compagnie (Art. 69-70 Code des assurances)
+model Mandat {
+  id                       String               @id @default(uuid()) @db.Uuid
+  agenceId                 String               @db.Uuid
+  compagnieId              String               @db.Uuid
+  numeroMandat             String
+  dateEffet                DateTime             @db.Date
+  dateFin                  DateTime?            @db.Date
+  statut                   StatutMandat         @default(ACTIF)
+  delaiReversementJ        Int                  @default(30) // délai contractuel de reversement des primes
+  accessoiresCommissionnes Boolean              @default(false)
+  compensationCommissions  Boolean              @default(false) // l'agent retient sa commission nette sur les reversements (clause à confirmer par compagnie)
+  documentId               String?              @db.Uuid
+  agence                   Agence               @relation(fields: [agenceId], references: [id])
+  compagnie                Compagnie            @relation(fields: [compagnieId], references: [id])
+  conformites              ControleConformite[]
+
+  @@unique([agenceId, compagnieId, numeroMandat])
+}
+
+enum StatutMandat {
+  ACTIF
+  SUSPENDU
+  RESILIE
+}
+
+/// Suivi des obligations de l'intermédiaire (Règlement CGA n° 1/19) : capacité pro,
+/// garantie financière, RC pro, rapports annuels… avec échéances alimentant le Zero-Miss Engine.
+model ControleConformite {
+  id           String   @id @default(uuid()) @db.Uuid
+  mandatId     String   @db.Uuid
+  type         String // ex. 'RC_PRO', 'GARANTIE_FINANCIERE', 'DECLARATION_CGA', 'FORMATION'
+  dateEcheance DateTime @db.Date
+  statut       String   @default("A_FAIRE")
+  documentId   String?  @db.Uuid
+  mandat       Mandat   @relation(fields: [mandatId], references: [id])
+}
+
+model Compagnie {
+  id              String             @id @default(uuid()) @db.Uuid
+  nom             String             @unique
+  codeCGA         String?
+  formatBordereau String? // identifiant du parseur d'import (Excel/CSV/PDF)
+  mandats         Mandat[]
+  baremes         BaremeCommission[]
+  polices         Police[]
+  bordereaux      Bordereau[]
+  reversements    Reversement[]
+}
+
+model Utilisateur {
+  id                     String                  @id @default(uuid()) @db.Uuid
+  agenceId               String                  @db.Uuid
+  email                  String                  @db.Citext
+  nom                    String
+  role                   Role
+  totpSecretEnc          Bytes? // 2FA obligatoire pour tous les rôles internes (secret chiffré AES-256-GCM)
+  totpActif              Boolean                 @default(false)
+  totpDernierPas         Int? // anti-rejeu : un code TOTP ne sert qu'une fois
+  motDePasseHash         String? // scrypt$N$r$p$sel$empreinte
+  motDePasseChangeLe     DateTime?               @db.Timestamptz(3)
+  doitChangerMotDePasse  Boolean                 @default(false)
+  echecsConnexion        Int                     @default(0)
+  verrouilleJusquA       DateTime?               @db.Timestamptz(3)
+  derniereConnexion      DateTime?               @db.Timestamptz(3)
+  actif                  Boolean                 @default(true)
+  langue                 Langue                  @default(FR)
+  createdAt              DateTime                @default(now()) @db.Timestamptz(3)
+  agence                 Agence                  @relation(fields: [agenceId], references: [id])
+  sessions               SessionUtilisateur[]
+  defis                  DefiConnexion[]
+  codesSecours           CodeSecours[]
+  jetonsReinitialisation JetonReinitialisation[]
+
+  @@unique([email]) // identifiant de connexion unique sur toute la plateforme
+}
+
+/// Session ouverte après mot de passe + 2FA. Le jeton n'est jamais stocké, seulement son empreinte SHA-256.
+model SessionUtilisateur {
+  id               String      @id @default(uuid()) @db.Uuid
+  utilisateurId    String      @db.Uuid
+  tokenHash        String      @unique
+  creeLe           DateTime    @default(now()) @db.Timestamptz(3)
+  derniereActivite DateTime    @default(now()) @db.Timestamptz(3)
+  expireLe         DateTime    @db.Timestamptz(3) // durée absolue
+  revoqueLe        DateTime?   @db.Timestamptz(3)
+  motifRevocation  String?
+  ip               String?
+  userAgent        String?
+  utilisateur      Utilisateur @relation(fields: [utilisateurId], references: [id])
+
+  @@index([utilisateurId])
+}
+
+/// Étape intermédiaire de connexion (mot de passe validé, code 2FA ou enrôlement attendu). Courte durée.
+model DefiConnexion {
+  id            String      @id @default(uuid()) @db.Uuid
+  utilisateurId String      @db.Uuid
+  tokenHash     String      @unique
+  type          String // CODE ou ENROLEMENT
+  secretEnc     Bytes? // secret TOTP proposé pendant l'enrôlement (chiffré)
+  tentatives    Int         @default(0)
+  expireLe      DateTime    @db.Timestamptz(3)
+  consommeLe    DateTime?   @db.Timestamptz(3)
+  creeLe        DateTime    @default(now()) @db.Timestamptz(3)
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id])
+}
+
+model CodeSecours {
+  id            String      @id @default(uuid()) @db.Uuid
+  utilisateurId String      @db.Uuid
+  codeHash      String
+  utiliseLe     DateTime?   @db.Timestamptz(3)
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id])
+
+  @@index([utilisateurId])
+}
+
+enum StatutAgence {
+  EN_CONFIGURATION
+  ACTIVE
+  SUSPENDUE
+}
+
+/// Inscription d'un nouveau cabinet, en attente de la confirmation de l'adresse e-mail. Hors de portée du rôle applicatif.
+model DemandeInscription {
+  id          String    @id @default(uuid()) @db.Uuid
+  email       String    @db.Citext
+  tokenHash   String    @unique
+  donnees     Json // cabinet + agent titulaire ; le mot de passe n'y figure que haché (scrypt)
+  expireLe    DateTime  @db.Timestamptz(3)
+  confirmeeLe DateTime? @db.Timestamptz(3)
+  agenceId    String?   @db.Uuid
+  ip          String?
+  creeLe      DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([email])
+}
+
+/// Lien « mot de passe oublié », à usage unique et de courte durée. Seule l'empreinte du jeton est gardée.
+model JetonReinitialisation {
+  id            String      @id @default(uuid()) @db.Uuid
+  utilisateurId String      @db.Uuid
+  tokenHash     String      @unique
+  expireLe      DateTime    @db.Timestamptz(3)
+  utiliseLe     DateTime?   @db.Timestamptz(3)
+  ip            String?
+  creeLe        DateTime    @default(now()) @db.Timestamptz(3)
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id])
+}
+
+/// Courriels émis par la plateforme (file d'envoi et trace). Peut contenir des liens secrets : hors de portée du rôle applicatif.
+model CourrielSortant {
+  id           String    @id @default(uuid()) @db.Uuid
+  agenceId     String?   @db.Uuid
+  destinataire String
+  sujet        String
+  texte        String
+  statut       String    @default("EN_ATTENTE") // EN_ATTENTE, ENVOYE, NON_CONFIGURE, ECHEC
+  erreur       String?
+  creeLe       DateTime  @default(now()) @db.Timestamptz(3)
+  envoyeLe     DateTime? @db.Timestamptz(3)
+}
+
+enum Role {
+  AGENT_TITULAIRE
+  ASSISTANT_POLYVALENT
+  COMPTABLE_LECTURE
+  CLIENT_PORTAIL
+}
+
+enum Langue {
+  FR
+  AR
+}
+
+// -----------------------------------------------------------------------------
+//  2. CLIENTS & KYC (Règlement CGA n° 2019-02 LBC/FT)
+// -----------------------------------------------------------------------------
+
+model Client {
+  id                     String       @id @default(uuid()) @db.Uuid
+  agenceId               String       @db.Uuid
+  type                   TypeClient
+  // Personne physique
+  nom                    String?
+  prenom                 String?
+  nomAr                  String?
+  dateNaissance          DateTime?    @db.Date
+  nationalite            String?
+  cinEnc                 Bytes? // n° CIN chiffré
+  cinHmac                String? // empreinte pour recherche/unicité
+  profession             String?
+  adresseProfessionnelle Json?
+  // Personne morale
+  denomination           String?
+  formeJuridique         String?
+  natureActivite         String?
+  identifiantUnique      String? // RNE / matricule fiscal
+  siegeSocial            Json?
+  // Commun
+  adresse                Json // dernier domicile connu (servira aux LRAR Art. 11)
+  telephone              String?
+  whatsapp               String?
+  email                  String?      @db.Citext
+  langueCourrier         Langue       @default(FR)
+  niveauRisqueLBC        NiveauRisque @default(STANDARD)
+  ppe                    Boolean      @default(false) // personne politiquement exposée
+  createdAt              DateTime     @default(now()) @db.Timestamptz(3)
+  supprimeLe             DateTime?    @db.Timestamptz(3) // suppression logique (durées de conservation)
+
+  agence             Agence              @relation(fields: [agenceId], references: [id])
+  piecesKyc          PieceKyc[]
+  representants      Representant[]
+  historiqueAdresses HistoriqueAdresse[]
+  consentements      Consentement[]
+  messages           MessageSortant[]
+  polices            Police[]
+  reclamations       Reclamation[]
+
+  @@unique([agenceId, cinHmac])
+  @@index([agenceId, identifiantUnique])
+}
+
+enum TypeClient {
+  PERSONNE_PHYSIQUE
+  PERSONNE_MORALE
+}
+
+enum NiveauRisque {
+  FAIBLE
+  STANDARD
+  ELEVE
+}
+
+/// Historique immuable des adresses : prouve le « dernier domicile connu » à une date donnée.
+model HistoriqueAdresse {
+  id       String   @id @default(uuid()) @db.Uuid
+  clientId String   @db.Uuid
+  adresse  Json
+  valideDu DateTime @db.Timestamptz(3)
+  source   String // 'SAISIE', 'OCR_CIN', 'DECLARATION_CLIENT', 'RETOUR_LRAR'
+  client   Client   @relation(fields: [clientId], references: [id])
+}
+
+/// Dirigeants, associés principaux, tuteurs, mandataires (procuration écrite)
+model Representant {
+  id             String  @id @default(uuid()) @db.Uuid
+  clientId       String  @db.Uuid
+  qualite        String // DIRIGEANT, ASSOCIE, TUTEUR, MANDATAIRE, BENEFICIAIRE
+  nom            String
+  cinEnc         Bytes?
+  partCapitalBps Int?
+  documentId     String? @db.Uuid // procuration / jugement de tutelle
+  client         Client  @relation(fields: [clientId], references: [id])
+}
+
+model PieceKyc {
+  id             String    @id @default(uuid()) @db.Uuid
+  clientId       String    @db.Uuid
+  type           TypePiece
+  numeroEnc      Bytes?
+  dateDelivrance DateTime? @db.Date
+  dateExpiration DateTime? @db.Date // → alerte d'expiration
+  documentId     String    @db.Uuid // copie numérique obligatoire
+  ocrConfiance   Int? // 0-100
+  verifiePar     String?   @db.Uuid
+  verifieLe      DateTime? @db.Timestamptz(3)
+  client         Client    @relation(fields: [clientId], references: [id])
+  document       Document  @relation(fields: [documentId], references: [id])
+
+  @@index([dateExpiration])
+}
+
+enum TypePiece {
+  CIN
+  PASSEPORT
+  CARTE_SEJOUR
+  EXTRAIT_RNE
+  STATUTS
+  PROCURATION
+  CARTE_GRISE
+  PERMIS
+  VISITE_TECHNIQUE
+  JUSTIFICATIF_ADRESSE
+}
+
+/// Consentement INPDP (Loi org. 2004-63, données de santé — art. 62)
+model Consentement {
+  id               String    @id @default(uuid()) @db.Uuid
+  clientId         String    @db.Uuid
+  finalite         String // 'DONNEES_SANTE', 'PROSPECTION', 'WHATSAPP'
+  accorde          Boolean
+  canal            String // 'SIGNATURE_PAPIER', 'OTP_SMS', 'PORTAIL'
+  preuveDocumentId String?   @db.Uuid
+  horodatage       DateTime  @default(now()) @db.Timestamptz(3)
+  retireLe         DateTime? @db.Timestamptz(3)
+  client           Client    @relation(fields: [clientId], references: [id])
+}
+
+// -----------------------------------------------------------------------------
+//  3. POLICES, AVENANTS, QUITTANCES, OBJETS ASSURÉS
+// -----------------------------------------------------------------------------
+
+model Police {
+  id                String       @id @default(uuid()) @db.Uuid
+  agenceId          String       @db.Uuid
+  clientId          String       @db.Uuid
+  compagnieId       String       @db.Uuid
+  numero            String
+  branche           Branche
+  typeContrat       TypeContrat  @default(INDIVIDUEL)
+  dateEffet         DateTime     @db.Date
+  dateEcheance      DateTime     @db.Date
+  periodicite       Periodicite
+  tacitReconduction Boolean      @default(true)
+  statut            StatutPolice @default(EN_VIGUEUR)
+  declarationRisque Json // questionnaire signé à la souscription/avenant (Art. 7-8) — versionné
+  documentId        String?      @db.Uuid
+  client            Client       @relation(fields: [clientId], references: [id])
+  compagnie         Compagnie    @relation(fields: [compagnieId], references: [id])
+  avenants          Avenant[]
+  quittances        Quittance[]
+  vehicules         Vehicule[]
+  sinistres         Sinistre[]
+  adhesions         Adhesion[]
+
+  @@unique([compagnieId, numero])
+  @@index([agenceId, dateEcheance])
+}
+
+enum Branche {
+  AUTO_RC
+  AUTO_TOUS_RISQUES
+  AUTO_FLOTTE
+  SANTE_GROUPE
+  MRH
+  MR_PRO
+  INCENDIE
+  TRANSPORT_FACULTES_TERRESTRES
+  TRANSPORT_MARITIME_AERIEN
+  TRANSPORT_MARCHANDISES_EXPORT
+  VIE_EPARGNE
+  RC_DECENNALE
+  AGRICOLE
+  ASSISTANCE_VOYAGE
+  RC_GENERALE
+}
+
+enum TypeContrat {
+  INDIVIDUEL
+  COLLECTIF // Règlement CGA 03/2022
+  FLOTTE
+}
+
+enum Periodicite {
+  ANNUELLE
+  SEMESTRIELLE
+  TRIMESTRIELLE
+  MENSUELLE
+  TEMPORAIRE
+}
+
+enum StatutPolice {
+  PROJET
+  EN_VIGUEUR
+  SUSPENDUE_ART11
+  RESILIEE
+  ECHUE
+}
+
+model Avenant {
+  id                String   @id @default(uuid()) @db.Uuid
+  policeId          String   @db.Uuid
+  numero            String
+  nature            String // changement véhicule, adresse, garanties…
+  dateEffet         DateTime @db.Date
+  declarationRisque Json?
+  documentId        String?  @db.Uuid
+  police            Police   @relation(fields: [policeId], references: [id])
+}
+
+model Vehicule {
+  id                      String    @id @default(uuid()) @db.Uuid
+  policeId                String    @db.Uuid
+  immatriculation         String // ex. "123 TU 4567" / "RS 12345"
+  marque                  String?
+  puissanceFiscale        Int?
+  dateMiseCirculation     DateTime? @db.Date
+  validiteVisiteTechnique DateTime? @db.Date // → alerte J-30/J-15/J-7/J-1
+  police                  Police    @relation(fields: [policeId], references: [id])
+
+  @@index([validiteVisiteTechnique])
+}
+
+/// Contrats collectifs : listes d'adhérents et changement d'intermédiaire (Règl. CGA 03/2022)
+model Adhesion {
+  id                  String    @id @default(uuid()) @db.Uuid
+  policeId            String    @db.Uuid
+  adherentNom         String
+  adherentCinHmac     String?
+  dateAdhesion        DateTime  @db.Date
+  dateSortie          DateTime? @db.Date
+  intermediaireChoisi String? // trace du souhait de l'adhérent
+  demandeChangementLe DateTime? @db.Timestamptz(3)
+  police              Police    @relation(fields: [policeId], references: [id])
+}
+
+model Quittance {
+  id                  String             @id @default(uuid()) @db.Uuid
+  agenceId            String             @db.Uuid
+  policeId            String             @db.Uuid
+  numero              String
+  natureActe          NatureActe
+  dateEcheance        DateTime           @db.Date
+  periodeDu           DateTime           @db.Date
+  periodeAu           DateTime           @db.Date
+  // Décomposition (millimes) — figée à l'émission, recalculable via core/prime.ts
+  primeNette          BigInt
+  accessoires         BigInt
+  tauxTuaBps          Int
+  tua                 BigInt
+  contributions       Json // [{code:'FGA', montant}]
+  contributionsTotal  BigInt
+  timbre              BigInt
+  primeTTC            BigInt
+  assietteCommission  BigInt
+  regleFiscaleVersion String // version des paramètres fiscaux appliqués
+  montantEncaisse     BigInt             @default(0)
+  statut              StatutQuittance    @default(EMISE)
+  police              Police             @relation(fields: [policeId], references: [id])
+  dossierArt11        DossierArt11?
+  encaissements       Encaissement[]
+  commission          Commission?
+  ligneReversement    LigneReversement[]
+
+  @@unique([policeId, numero])
+  @@index([agenceId, statut, dateEcheance])
+}
+
+enum NatureActe {
+  AFFAIRE_NOUVELLE
+  RENOUVELLEMENT
+  AVENANT
+  ANNULATION
+  RISTOURNE
+}
+
+enum StatutQuittance {
+  EMISE
+  PARTIELLEMENT_PAYEE
+  PAYEE
+  IMPAYEE
+  ANNULEE
+}
+
+// -----------------------------------------------------------------------------
+//  4. AUTOMATE ARTICLE 11 (event-sourcé)
+// -----------------------------------------------------------------------------
+
+model DossierArt11 {
+  id                     String           @id @default(uuid()) @db.Uuid
+  quittanceId            String           @unique @db.Uuid
+  etat                   EtatArt11
+  dateConstatImpaye      DateTime?        @db.Date
+  lrarNumeroEnvoi        String?
+  lrarDateEnvoi          DateTime?        @db.Date
+  lrarAdresseSnapshot    Json?
+  lrarLangue             Langue?
+  lrarDocumentId         String?          @db.Uuid
+  lrarDateAR             DateTime?        @db.Date
+  dateFinDelaiSuspension DateTime?        @db.Date // J+20 (dernier jour couvert)
+  dateEffetSuspension    DateTime?        @db.Date // J+21
+  dateResiliablePartir   DateTime?        @db.Date
+  parametresVersion      String
+  quittance              Quittance        @relation(fields: [quittanceId], references: [id])
+  evenements             EvenementArt11[]
+
+  @@index([etat, dateEffetSuspension])
+}
+
+enum EtatArt11 {
+  A_JOUR
+  ECHUE_NON_PAYEE
+  IMPAYE_CONSTATE
+  MISE_EN_DEMEURE_ENVOYEE
+  GARANTIE_SUSPENDUE
+  RESILIABLE
+  RESILIE
+  RECOUVREMENT_FORCE
+}
+
+/// Journal append-only : permet de rejouer l'automate et de prouver chaque transition.
+model EvenementArt11 {
+  id         BigInt       @id @default(autoincrement())
+  dossierId  String       @db.Uuid
+  type       String
+  payload    Json
+  etatAvant  EtatArt11
+  etatApres  EtatArt11
+  auteurId   String?      @db.Uuid // null = système (job)
+  horodatage DateTime     @default(now()) @db.Timestamptz(3)
+  dossier    DossierArt11 @relation(fields: [dossierId], references: [id])
+}
+
+// -----------------------------------------------------------------------------
+//  5. ENCAISSEMENTS, VALEURS (chèques / traites), REVERSEMENTS
+// -----------------------------------------------------------------------------
+
+model Encaissement {
+  id                   String            @id @default(uuid()) @db.Uuid
+  quittanceId          String            @db.Uuid
+  mode                 ModePaiement
+  montant              BigInt
+  date                 DateTime          @db.Date
+  valeurId             String?           @db.Uuid
+  recuNumero           String            @unique // reçu bilingue FR/AR
+  saisiPar             String            @db.Uuid
+  alertePlafondEspeces Boolean           @default(false)
+  quittance            Quittance         @relation(fields: [quittanceId], references: [id])
+  valeur               Valeur?           @relation(fields: [valeurId], references: [id])
+  reversement          LigneReversement?
+}
+
+enum ModePaiement {
+  ESPECES
+  CHEQUE
+  TRAITE
+  VIREMENT
+  CARTE
+  E_DINAR
+}
+
+/// Portefeuille valeurs : chèques (y compris postdatés) et traites
+model Valeur {
+  id               String         @id @default(uuid()) @db.Uuid
+  agenceId         String         @db.Uuid
+  type             TypeValeur
+  numero           String
+  banque           String
+  tireur           String
+  montant          BigInt
+  dateEcheance     DateTime       @db.Date
+  statut           StatutValeur   @default(EN_COFFRE)
+  dateRemise       DateTime?      @db.Date
+  dateEncaissement DateTime?      @db.Date
+  dateRejet        DateTime?      @db.Date
+  motifRejet       String?
+  encaissements    Encaissement[]
+
+  @@index([agenceId, statut, dateEcheance])
+}
+
+enum TypeValeur {
+  CHEQUE
+  TRAITE
+}
+
+enum StatutValeur {
+  EN_COFFRE
+  REMIS_ENCAISSEMENT
+  ENCAISSE
+  REJETE
+  RESTITUE
+}
+
+/// Bordereau de reversement des primes encaissées à la compagnie mandante
+model Reversement {
+  id                    String             @id @default(uuid()) @db.Uuid
+  agenceId              String             @db.Uuid
+  compagnieId           String             @db.Uuid
+  periodeDu             DateTime           @db.Date
+  periodeAu             DateTime           @db.Date
+  montantBrut           BigInt             @default(0) // primes encaissées reversées
+  commissionsCompensees BigInt             @default(0)
+  montantDu             BigInt // net à virer = brut − commissions compensées
+  dateLimite            DateTime           @db.Date
+  datePaiement          DateTime?          @db.Date
+  reference             String? // référence du virement / chèque
+  documentId            String?            @db.Uuid // état de reversement archivé
+  creePar               String?            @db.Uuid
+  statut                String             @default("A_REVERSER") // A_REVERSER, PAYE
+  compagnie             Compagnie          @relation(fields: [compagnieId], references: [id])
+  lignes                LigneReversement[]
+
+  @@index([agenceId, statut, dateLimite])
+}
+
+model LigneReversement {
+  id                  String       @id @default(uuid()) @db.Uuid
+  reversementId       String       @db.Uuid
+  quittanceId         String       @db.Uuid
+  encaissementId      String       @unique @db.Uuid // un encaissement n'est reversé qu'une fois
+  montant             BigInt
+  commissionCompensee BigInt       @default(0) // commission nette retenue (sur la première ligne de la quittance)
+  reversement         Reversement  @relation(fields: [reversementId], references: [id])
+  encaissement        Encaissement @relation(fields: [encaissementId], references: [id])
+  quittance           Quittance    @relation(fields: [quittanceId], references: [id])
+}
+
+// -----------------------------------------------------------------------------
+//  6. COMMISSIONS, BARÈMES, BORDEREAUX, RAS
+// -----------------------------------------------------------------------------
+
+model BaremeCommission {
+  id          String      @id @default(uuid()) @db.Uuid
+  /// null : barème de référence de la plateforme ; sinon barème propre au mandat du cabinet (prioritaire).
+  agenceId    String?     @db.Uuid
+  agence      Agence?     @relation(fields: [agenceId], references: [id])
+  compagnieId String      @db.Uuid
+  branche     Branche?
+  typeClient  String? // PARTICULIER / ENTREPRISE / FLOTTE
+  natureActe  NatureActe?
+  tauxBps     Int
+  dateEffet   DateTime    @db.Date
+  dateFin     DateTime?   @db.Date
+  compagnie   Compagnie   @relation(fields: [compagnieId], references: [id])
+}
+
+model Commission {
+  id            String         @id @default(uuid()) @db.Uuid
+  quittanceId   String         @unique @db.Uuid
+  baremeLigneId String?
+  assiette      BigInt
+  tauxBps       Int
+  brute         BigInt
+  tauxRasBps    Int
+  ras           BigInt
+  nette         BigInt
+  statut        String         @default("ATTENDUE") // ATTENDUE, RAPPROCHEE, ECART, PERCUE
+  bordereauId   String?        @db.Uuid // bordereau compagnie sur lequel la commission a été constatée
+  quittance     Quittance      @relation(fields: [quittanceId], references: [id])
+  bordereau     Bordereau?     @relation(fields: [bordereauId], references: [id])
+  retrocessions Retrocession[]
+}
+
+model Bordereau {
+  id                   String           @id @default(uuid()) @db.Uuid
+  agenceId             String           @db.Uuid
+  compagnieId          String           @db.Uuid
+  periode              String // AAAA-MM
+  fichierDocumentId    String           @db.Uuid
+  importeLe            DateTime         @default(now()) @db.Timestamptz(3)
+  totalRecu            BigInt
+  totalAttendu         BigInt
+  sha256               String // empreinte du fichier : un même fichier ne s'importe qu'une fois
+  nbLignes             Int              @default(0)
+  apparies             Int              @default(0)
+  rejets               Json             @default("[]") // lignes illisibles [{ligne, message}]
+  importePar           String?          @db.Uuid
+  commissionsPercuesLe DateTime?        @db.Date
+  commissionsPercues   BigInt?
+  statut               String           @default("A_RAPPROCHER") // RAPPROCHE, ECARTS
+  compagnie            Compagnie        @relation(fields: [compagnieId], references: [id])
+  ecarts               EcartBordereau[]
+  commissions          Commission[]
+
+  @@unique([agenceId, compagnieId, sha256])
+  @@index([agenceId, periode])
+}
+
+model EcartBordereau {
+  id                    String    @id @default(uuid()) @db.Uuid
+  bordereauId           String    @db.Uuid
+  type                  String // COMMISSION_MANQUANTE, TAUX_ERRONE, ...
+  quittanceId           String?   @db.Uuid
+  numeroPolice          String
+  numeroQuittance       String?
+  detail                String    @default("")
+  attendu               BigInt?
+  recu                  BigInt?
+  impact                BigInt
+  statut                String    @default("OUVERT") // OUVERT, RECLAME, REGLE, ACCEPTE
+  reclamationDocumentId String?   @db.Uuid
+  commentaire           String?
+  traitePar             String?   @db.Uuid
+  traiteLe              DateTime? @db.Timestamptz(3)
+  bordereau             Bordereau @relation(fields: [bordereauId], references: [id])
+}
+
+model CertificatRAS {
+  id          String   @id @default(uuid()) @db.Uuid
+  agenceId    String   @db.Uuid
+  compagnieId String   @db.Uuid
+  periode     String // AAAA-MM ou AAAA
+  montantRAS  BigInt
+  documentId  String   @db.Uuid
+  rasCalculee BigInt?
+  ecart       BigInt?
+  conforme    Boolean?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([agenceId, compagnieId, periode])
+}
+
+model Apporteur {
+  id            String         @id @default(uuid()) @db.Uuid
+  agenceId      String         @db.Uuid
+  nom           String
+  tauxRetroBps  Int
+  retrocessions Retrocession[]
+}
+
+model Retrocession {
+  id           String     @id @default(uuid()) @db.Uuid
+  apporteurId  String     @db.Uuid
+  commissionId String     @db.Uuid
+  montant      BigInt
+  apporteur    Apporteur  @relation(fields: [apporteurId], references: [id])
+  commission   Commission @relation(fields: [commissionId], references: [id])
+}
+
+// -----------------------------------------------------------------------------
+//  7. SINISTRES & PORTAIL
+// -----------------------------------------------------------------------------
+
+model Sinistre {
+  id                    String              @id @default(uuid()) @db.Uuid
+  policeId              String              @db.Uuid
+  numeroCompagnie       String?
+  dateSurvenance        DateTime            @db.Date
+  dateDeclaration       DateTime            @db.Date // contrôle du délai de déclaration (Art. 8)
+  etape                 EtapeSinistre       @default(DECLARATION)
+  dateEtape             DateTime            @default(now()) @db.Date // dernier changement d'étape (relances)
+  nature                String              @default("ACCIDENT") // ACCIDENT, VOL, INCENDIE, DEGAT_EAUX, BRIS_GLACE, MALADIE, RESPONSABILITE, AUTRE
+  lieu                  String?
+  circonstances         String              @default("")
+  corporel              Boolean             @default(false)
+  tiersImplique         Boolean             @default(true)
+  dateLimiteDeclaration DateTime?           @db.Date
+  declarationHorsDelai  Boolean             @default(false)
+  alerteCouverture      String? // ex. garantie suspendue (Art. 11) à la date du sinistre
+  dateReglement         DateTime?           @db.Date
+  motifCloture          String?
+  creePar               String?             @db.Uuid
+  createdAt             DateTime            @default(now()) @db.Timestamptz(3)
+  conventionIDA         Boolean             @default(false)
+  expertNom             String?
+  montantEstime         BigInt?
+  montantIndemnite      BigInt?
+  donneesSanteEnc       Bytes? // chiffré, accès conditionné au consentement
+  syntheseIA            String?
+  police                Police              @relation(fields: [policeId], references: [id])
+  pieces                PieceSinistre[]
+  liensSuivi            LienSuivi[]
+  evenements            EvenementSinistre[]
+  reclamations          Reclamation[]
+
+  @@index([etape])
+}
+
+enum EtapeSinistre {
+  DECLARATION
+  DESIGNATION_EXPERT
+  EXPERTISE_DEVIS
+  RECOURS_IDA
+  VALIDATION_INDEMNITE
+  REGLEMENT
+  CLOTURE
+}
+
+model PieceSinistre {
+  id              String    @id @default(uuid()) @db.Uuid
+  sinistreId      String    @db.Uuid
+  code            String // CONSTAT_AMIABLE, PHOTOS, PV_POLICE, BULLETIN_SOINS…
+  libelle         String    @default("")
+  obligatoire     Boolean
+  deposeLe        DateTime? @db.Timestamptz(3)
+  documentId      String?   @db.Uuid
+  deposeParClient Boolean   @default(false)
+  sinistre        Sinistre  @relation(fields: [sinistreId], references: [id])
+}
+
+/// Lien de suivi self-service (WhatsApp/SMS) : jeton opaque, haché, expirant, révocable
+/// Journal append-only du dossier sinistre (UPDATE/DELETE interdits en base).
+model EvenementSinistre {
+  id         BigInt   @id @default(autoincrement())
+  sinistreId String   @db.Uuid
+  type       String // CREATION, ETAPE, PIECE, LIEN_SUIVI, NOTE
+  payload    Json
+  auteurId   String?  @db.Uuid // null = client via le lien de suivi
+  horodatage DateTime @default(now()) @db.Timestamptz(3)
+  sinistre   Sinistre @relation(fields: [sinistreId], references: [id])
+
+  @@index([sinistreId, horodatage])
+}
+
+model LienSuivi {
+  id         String    @id @default(uuid()) @db.Uuid
+  sinistreId String    @db.Uuid
+  tokenHash  String    @unique
+  expireLe   DateTime  @db.Timestamptz(3)
+  revoqueLe  DateTime? @db.Timestamptz(3)
+  sinistre   Sinistre  @relation(fields: [sinistreId], references: [id])
+}
+
+// -----------------------------------------------------------------------------
+//  8. RÉCLAMATIONS (Règlement CGA n° 2023-01)
+// -----------------------------------------------------------------------------
+
+model Reclamation {
+  id                String    @id @default(uuid()) @db.Uuid
+  agenceId          String    @db.Uuid
+  clientId          String    @db.Uuid
+  numeroRegistre    String // numérotation continue par agence
+  dateReception     DateTime  @db.Date
+  canal             String // GUICHET, TELEPHONE, COURRIER, EMAIL, WHATSAPP, COMPAGNIE
+  categorie         String    @default("AUTRE") // SINISTRE, PRIME_ENCAISSEMENT, CONTRAT, QUALITE_SERVICE, AUTRE
+  objet             String
+  policeId          String?   @db.Uuid
+  sinistreId        String?   @db.Uuid
+  dateAccuse        DateTime? @db.Date
+  accuseDocumentId  String?   @db.Uuid
+  issue             String? // FAVORABLE, PARTIELLEMENT_FAVORABLE, DEFAVORABLE
+  reponseDocumentId String?   @db.Uuid
+  traitePar         String?   @db.Uuid
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  sinistre          Sinistre? @relation(fields: [sinistreId], references: [id])
+  dateLimiteAccuse  DateTime  @db.Date // paramètres réglementaires (à confirmer)
+  dateLimiteReponse DateTime  @db.Date
+  reponseMotivee    String?
+  dateReponse       DateTime? @db.Date
+  statut            String    @default("OUVERTE")
+  client            Client    @relation(fields: [clientId], references: [id])
+
+  @@unique([agenceId, numeroRegistre])
+}
+
+// -----------------------------------------------------------------------------
+//  9. TRÉSORERIE SÉPARÉE (Compte Tiers vs Compte Propre)
+// -----------------------------------------------------------------------------
+
+model CompteTresorerie {
+  id         String                @id @default(uuid()) @db.Uuid
+  agenceId   String                @db.Uuid
+  nature     NatureCompte
+  libelle    String
+  rib        String?
+  agence     Agence                @relation(fields: [agenceId], references: [id])
+  mouvements MouvementTresorerie[]
+  releves    ReleveBancaire[]
+}
+
+/// Relevé importé depuis la banque (CSV). Importable une seule fois (empreinte du fichier).
+model ReleveBancaire {
+  id                String           @id @default(uuid()) @db.Uuid
+  agenceId          String           @db.Uuid
+  compteId          String           @db.Uuid
+  du                DateTime         @db.Date
+  au                DateTime         @db.Date
+  soldeDebut        BigInt
+  soldeFin          BigInt
+  /// Premier relevé d'un compte : différence entre la banque et la comptabilité du cabinet à l'ouverture (reprise de l'historique).
+  ecartOuverture    BigInt           @default(0)
+  sha256            String
+  fichierDocumentId String           @db.Uuid
+  nbLignes          Int
+  importePar        String           @db.Uuid
+  importeLe         DateTime         @default(now()) @db.Timestamptz(3)
+  compte            CompteTresorerie @relation(fields: [compteId], references: [id])
+  lignes            LigneReleve[]
+
+  @@unique([agenceId, compteId, sha256])
+  @@index([compteId, au])
+}
+
+model LigneReleve {
+  id         String                @id @default(uuid()) @db.Uuid
+  releveId   String                @db.Uuid
+  numero     Int // ordre dans le fichier
+  date       DateTime              @db.Date
+  dateValeur DateTime?             @db.Date
+  libelle    String
+  reference  String?
+  sens       Sens // CREDIT = entrée sur le compte
+  montant    BigInt
+  statut     String                @default("NON_RAPPROCHEE") // NON_RAPPROCHEE, A_CONFIRMER, RAPPROCHEE, IGNOREE
+  motif      String? // motif d'appariement automatique, ou justification d'une ligne ignorée
+  traitePar  String?               @db.Uuid
+  traiteLe   DateTime?             @db.Timestamptz(3)
+  releve     ReleveBancaire        @relation(fields: [releveId], references: [id])
+  ecritures  MouvementTresorerie[]
+
+  @@index([releveId, statut])
+}
+
+/// Mois clôturé : plus aucune écriture de trésorerie ne peut y être ajoutée, modifiée ou supprimée.
+model PeriodeCloturee {
+  id               String   @id @default(uuid()) @db.Uuid
+  agenceId         String   @db.Uuid
+  mois             String // AAAA-MM
+  clotureLe        DateTime @default(now()) @db.Timestamptz(3)
+  cloturePar       String   @db.Uuid
+  synthese         Json // état de rapprochement de chaque compte au moment de la clôture
+  exportDocumentId String?  @db.Uuid
+
+  @@unique([agenceId, mois])
+}
+
+enum NatureCompte {
+  TIERS_PRIMES_COMPAGNIE // primes encaissées pour le compte des compagnies
+  PROPRE_AGENCE // commissions nettes, charges
+}
+
+/// Écritures en partie double. Contrainte SQL : un mouvement ne peut jamais
+/// débiter le compte TIERS au profit du compte PROPRE sauf type 'COMMISSION_COMPENSEE'
+/// expressément autorisé par le mandat (trigger de contrôle, voir docs/01).
+model MouvementTresorerie {
+  id            String           @id @default(uuid()) @db.Uuid
+  compteId      String           @db.Uuid
+  date          DateTime         @db.Date
+  sens          Sens
+  montant       BigInt // toujours > 0
+  categorie     String // PRIME_ENCAISSEE, REVERSEMENT, COMMISSION_NETTE, LOYER, CNSS, SALAIRES…
+  pieceRef      String?
+  rapproche     Boolean          @default(false)
+  ligneReleveId String?          @db.Uuid // ligne du relevé bancaire qui la justifie (plusieurs écritures pour une remise)
+  creeLe        DateTime         @default(now()) @db.Timestamptz(3)
+  compte        CompteTresorerie @relation(fields: [compteId], references: [id])
+  ligneReleve   LigneReleve?     @relation(fields: [ligneReleveId], references: [id])
+
+  @@index([compteId, date])
+}
+
+enum Sens {
+  DEBIT
+  CREDIT
+}
+
+model ChargeFixe {
+  id         String  @id @default(uuid()) @db.Uuid
+  agenceId   String  @db.Uuid
+  categorie  String // LOYER, SALAIRES, CNSS, ABONNEMENTS, AUTRE
+  libelle    String  @default("")
+  montant    BigInt
+  jourDuMois Int
+  actif      Boolean @default(true)
+}
+
+// -----------------------------------------------------------------------------
+//  10. TRANSVERSE : DOCUMENTS, ALERTES, PARAMÈTRES LÉGAUX, AUDIT
+// -----------------------------------------------------------------------------
+
+/// Coffre-fort numérique (S3 chiffré SSE-KMS, hébergé en Tunisie)
+model Document {
+  id               String     @id @default(uuid()) @db.Uuid
+  agenceId         String     @db.Uuid
+  categorie        String // POLICE, AVENANT, ATTESTATION, KYC, LRAR, SINISTRE, BORDEREAU…
+  cleStockage      String     @unique
+  sha256           String
+  mime             String
+  taille           Int
+  ocr              Json?
+  conserverJusquau DateTime?  @db.Date
+  createdAt        DateTime   @default(now()) @db.Timestamptz(3)
+  piecesKyc        PieceKyc[]
+}
+
+model Alerte {
+  id         String    @id @default(uuid()) @db.Uuid
+  agenceId   String    @db.Uuid
+  type       String // TypeAction du moteur
+  objetType  String
+  objetId    String    @db.Uuid
+  seuil      Int? // 30, 15, 7, 1
+  echeance   DateTime  @db.Date
+  score      Int
+  statut     String    @default("OUVERTE") // OUVERTE, TRAITEE, REPORTEE, IGNOREE
+  traiteePar String?   @db.Uuid
+  traiteeLe  DateTime? @db.Timestamptz(3)
+
+  @@unique([objetType, objetId, type, seuil]) // idempotence du job quotidien
+  @@index([agenceId, statut, score])
+}
+
+model JourFerie {
+  date     DateTime @id @db.Date
+  libelle  String
+  type     String // CIVIL / RELIGIEUX
+  confirme Boolean
+}
+
+/// Paramètres légaux et fiscaux versionnés par date d'effet (TUA, RAS, délais Art. 11,
+/// plafond espèces, délais réclamations…). Chaque calcul enregistre la version utilisée.
+model ParametreLegal {
+  id        String    @id @default(uuid()) @db.Uuid
+  cle       String // ex. 'TUA.AUTO_RC', 'ART11.DELAI_SUSPENSION_J', 'RAS.TAUX'
+  valeur    Json
+  dateEffet DateTime  @db.Date
+  dateFin   DateTime? @db.Date
+  source    String // référence du texte (JORT, LF, règlement CGA)
+  verifie   Boolean   @default(false)
+
+  @@unique([cle, dateEffet])
+}
+
+/// Journal d'audit IMMUABLE (Loi 2004-63) : INSERT only (REVOKE UPDATE/DELETE),
+/// chaînage par hash (hash = sha256(prevHash || ligne)) pour détecter toute altération.
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  agenceId   String   @db.Uuid
+  acteurId   String?  @db.Uuid
+  acteurRole String?
+  action     String // READ, CREATE, UPDATE, DELETE, EXPORT, LOGIN, PRINT
+  entite     String
+  entiteId   String
+  champs     String[] // champs consultés/modifiés (pas les valeurs sensibles)
+  avant      Json?
+  apres      Json?
+  ip         String?
+  userAgent  String?
+  horodatage DateTime @default(now()) @db.Timestamptz(3)
+  prevHash   String
+  hash       String   @unique
+
+  @@index([agenceId, entite, entiteId])
+  @@index([agenceId, horodatage])
+}
+
+// -----------------------------------------------------------------------------
+//  RELANCES SMS ET WHATSAPP (tranche 8)
+//  Le consentement par canal réutilise le registre Consentement (finalités RELANCES_SMS et
+//  RELANCES_WHATSAPP, une ligne par changement : l'état courant est la ligne la plus récente).
+// -----------------------------------------------------------------------------
+
+enum CanalMessage {
+  SMS
+  WHATSAPP
+}
+
+enum StatutMessage {
+  EN_ATTENTE
+  ENVOYE
+  DELIVRE
+  LU
+  ECHEC
+  NON_CONFIGURE
+}
+
+model MessageSortant {
+  id            String        @id @default(uuid()) @db.Uuid
+  agenceId      String        @db.Uuid
+  clientId      String?       @db.Uuid
+  canal         CanalMessage
+  modele        String // RENOUVELLEMENT, IMPAYE, PIECES_SINISTRE, VISITE_TECHNIQUE, EFFET_REJETE, LIBRE
+  langue        Langue
+  destinataire  String // E.164
+  texte         String
+  segments      Int           @default(1)
+  statut        StatutMessage @default(EN_ATTENTE)
+  fournisseur   String // JOURNAL, TWILIO, META
+  idFournisseur String?
+  erreur        String?
+  // Objet relancé (POLICE, QUITTANCE, SINISTRE, VEHICULE, VALEUR) et clé d'idempotence des relances automatiques.
+  objetType     String?
+  objetId       String?       @db.Uuid
+  cle           String?
+  automatique   Boolean       @default(false)
+  envoyeParId   String?       @db.Uuid
+  creeLe        DateTime      @default(now()) @db.Timestamptz(3)
+  envoyeLe      DateTime?     @db.Timestamptz(3)
+  delivreLe     DateTime?     @db.Timestamptz(3)
+  agence        Agence        @relation(fields: [agenceId], references: [id])
+  client        Client?       @relation(fields: [clientId], references: [id])
+
+  @@unique([agenceId, cle])
+  @@index([agenceId, creeLe])
+  @@index([idFournisseur])
+  @@index([destinataire])
+}
+
+/// Réponses reçues des clients (STOP, questions).
+model MessageEntrant {
+  id          String       @id @default(uuid()) @db.Uuid
+  agenceId    String?      @db.Uuid
+  canal       CanalMessage
+  de          String
+  texte       String
+  fournisseur String
+  arret       Boolean      @default(false)
+  recuLe      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([agenceId, recuLe])
+}
+
+/// Liste d'opposition de la plateforme : un numéro qui a répondu STOP ne reçoit plus rien sur ce canal.
+model OppositionMessage {
+  canal  CanalMessage
+  numero String
+  depuis DateTime     @default(now()) @db.Timestamptz(3)
+  source String // REPONSE_STOP, DEMANDE_CABINET
+
+  @@id([canal, numero])
+}
+
+model ParametresMessages {
+  agenceId        String       @id @db.Uuid
+  actif           Boolean      @default(false) // relances automatiques
+  canalPrefere    CanalMessage @default(WHATSAPP)
+  renouvellement  Boolean      @default(true)
+  impaye          Boolean      @default(true)
+  visiteTechnique Boolean      @default(true)
+  piecesSinistre  Boolean      @default(true)
+  delais          Json // ParamsRelances (core)
+  modifieLe       DateTime     @updatedAt @db.Timestamptz(3)
+  agence          Agence       @relation(fields: [agenceId], references: [id])
+}

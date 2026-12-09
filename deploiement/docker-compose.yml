@@ -1,0 +1,95 @@
+# Bureau Léger : installation sur un serveur (un seul serveur, quelques dizaines de cabinets).
+#   cp deploiement/env.exemple deploiement/.env    puis remplir les valeurs
+#   docker compose -f deploiement/docker-compose.yml up -d --build
+# Seul le mandataire (Caddy) est exposé : ports 80 et 443. La base, l'API et le site restent sur le réseau interne.
+name: bureau-leger
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bureau
+      POSTGRES_USER: proprietaire
+      POSTGRES_PASSWORD: ${MDP_PROPRIETAIRE:?MDP_PROPRIETAIRE manquant dans deploiement/.env}
+      TZ: Africa/Tunis
+    volumes:
+      - base:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U proprietaire -d bureau"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: { context: .., dockerfile: Dockerfile, target: api }
+    image: bureau-leger-api:${VERSION:-local}
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      VERSION_APPLICATION: ${VERSION:-local}
+      DATABASE_URL: postgresql://bureau_app:${MDP_APPLICATION:?MDP_APPLICATION manquant}@db:5432/bureau
+      DIRECT_URL: postgresql://proprietaire:${MDP_PROPRIETAIRE}@db:5432/bureau
+      # Adresse publique : https://DOMAINE en production ; avec un port en local (ex. https://localhost:8443).
+      URL_WEB: ${ADRESSE_PUBLIQUE:-https://${DOMAINE:?DOMAINE manquant}}
+      URL_API_PUBLIQUE: ${ADRESSE_PUBLIQUE:-https://${DOMAINE}}
+      STOCKAGE_DIR: /donnees/stockage
+      TRUST_PROXY: uniquelocal
+      PORT: 4000
+    volumes:
+      - stockage:/donnees/stockage
+
+  web:
+    build: { context: .., dockerfile: Dockerfile, target: web }
+    image: bureau-leger-web:${VERSION:-local}
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    environment:
+      API_URL: http://api:4000/api/v1
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [web]
+    ports:
+      - "${PORT_HTTP:-80}:${PORT_HTTP:-80}"
+      - "${PORT_HTTPS:-443}:${PORT_HTTPS:-443}"
+      - "${PORT_HTTPS:-443}:${PORT_HTTPS:-443}/udp"
+    environment:
+      DOMAINE: ${DOMAINE}
+      PORT_HTTP: ${PORT_HTTP:-80}
+      PORT_HTTPS: ${PORT_HTTPS:-443}
+      COURRIEL_TLS: ${COURRIEL_TLS:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_donnees:/data
+      - caddy_config:/config
+
+  sauvegarde:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGHOST: db
+      PGUSER: proprietaire
+      PGPASSWORD: ${MDP_PROPRIETAIRE}
+      PGDATABASE: bureau
+      HEURE_SAUVEGARDE: ${HEURE_SAUVEGARDE:-02:30}
+      RETENTION_JOURS: ${RETENTION_JOURS:-14}
+      TZ: "<+01>-1"
+    volumes:
+      - ./sauvegarde.sh:/sauvegarde.sh:ro
+      - ${DOSSIER_SAUVEGARDES:-./sauvegardes}:/sauvegardes
+      - stockage:/stockage:ro
+    entrypoint: ["sh", "/sauvegarde.sh", "boucle"]
+
+volumes:
+  base:
+  stockage:
+  caddy_donnees:
+  caddy_config:

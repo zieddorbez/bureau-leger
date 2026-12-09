@@ -1,0 +1,30 @@
+# Mandataire HTTPS (certificat Let's Encrypt automatique pour le domaine).
+{
+	email {$COURRIEL_TLS}
+	# Ports réglables pour un essai local (ex. 8088 et 8443) ; 80 et 443 en production.
+	http_port {$PORT_HTTP:80}
+	https_port {$PORT_HTTPS:443}
+}
+
+{$DOMAINE} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	# Caddy remplace X-Forwarded-For par l'adresse réelle du visiteur (aucun mandataire amont de confiance).
+	# Seuls les accusés SMS/WhatsApp atteignent directement l'API ; le reste de l'API n'est pas exposé.
+	handle /api/v1/webhooks/* {
+		reverse_proxy api:4000
+	}
+	handle /api/* {
+		respond "Introuvable" 404
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+	log {
+		output stdout
+		format json
+	}
+}

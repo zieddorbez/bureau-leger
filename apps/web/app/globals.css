@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --fond: #f3f6f9; --surface: #ffffff; --encre: #14212e; --attenue: #5a6b7b; --trait: #dbe3ea;
+  --accent: #1d5fa6; --accent-doux: #e3edf8;
+  --crit: #b42318; --crit-doux: #fdecea; --alerte: #a15c00; --alerte-doux: #fff3df; --ok: #1f7a4d; --ok-doux: #e5f4ec;
+  --police: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --police-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond: #0e1620; --surface: #15202c; --encre: #e6edf3; --attenue: #93a4b4; --trait: #263545;
+    --accent: #6aa8eb; --accent-doux: #1a2d42;
+    --crit: #f08074; --crit-doux: #3a1b19; --alerte: #f0b45c; --alerte-doux: #3a2a12; --ok: #6cc799; --ok-doux: #15301f;
+    color-scheme: dark;
+  }
+}
+[dir="rtl"] { --police: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif; }
+body { background: var(--fond); color: var(--encre); font-family: var(--police); }
+.num { font-family: var(--police-mono); font-variant-numeric: tabular-nums; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
+.champ { @apply w-full rounded-md border border-trait bg-surface px-3 py-2 text-sm outline-none focus:border-accent; }
+.btn { @apply inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md border border-accent bg-accent px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50; }
+.btn-ghost { @apply inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md border border-accent px-3 py-1.5 text-sm font-semibold text-accent; }
+.carte { @apply rounded-lg border border-trait bg-surface; }
+.etiquette { @apply text-xs uppercase tracking-wide text-attenue; }

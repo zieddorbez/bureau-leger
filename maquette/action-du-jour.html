@@ -1,0 +1,288 @@
+<title>Bureau Léger · Action du Jour</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout : barre latérale de navigation + colonne principale (actions priorisées) + colonne de suivi (Art. 11, valeurs, bordereaux). Tablette : une colonne. */
+:root {
+  --bg: #f3f6f9;
+  --surface: #ffffff;
+  --ink: #14212e;
+  --muted: #5a6b7b;
+  --line: #dbe3ea;
+  --accent: #1d5fa6;          /* bleu de Sidi Bou Saïd */
+  --accent-soft: #e3edf8;
+  --crit: #b42318; --crit-soft: #fdecea;
+  --warn: #a15c00; --warn-soft: #fff3df;
+  --ok: #1f7a4d;   --ok-soft: #e5f4ec;
+  --font: "IBM Plex Sans", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-ar: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1620; --surface: #15202c; --ink: #e6edf3; --muted: #93a4b4; --line: #263545;
+  --accent: #6aa8eb; --accent-soft: #1a2d42;
+  --crit: #f08074; --crit-soft: #3a1b19; --warn: #f0b45c; --warn-soft: #3a2a12; --ok: #6cc799; --ok-soft: #15301f;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e1620; --surface: #15202c; --ink: #e6edf3; --muted: #93a4b4; --line: #263545;
+  --accent: #6aa8eb; --accent-soft: #1a2d42;
+  --crit: #f08074; --crit-soft: #3a1b19; --warn: #f0b45c; --warn-soft: #3a2a12; --ok: #6cc799; --ok-soft: #15301f;
+  color-scheme: dark }
+
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.45; }
+[dir="rtl"] body, html[dir="rtl"] body { font-family: var(--font-ar) }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; direction: ltr; unicode-bidi: isolate }
+button { font: inherit; cursor: pointer }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+
+.app { display: grid; grid-template-columns: 220px 1fr; min-height: 100% }
+nav.side { background: var(--surface); border-inline-end: 1px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 4px }
+.brand { font-weight: 700; font-size: 17px; padding: 0 10px 16px; letter-spacing: -.01em }
+.brand small { display: block; font-weight: 400; font-size: 12px; color: var(--muted) }
+nav.side a { color: var(--muted); text-decoration: none; padding: 8px 10px; border-radius: 6px; display: flex; justify-content: space-between; gap: 8px }
+nav.side a.on { background: var(--accent-soft); color: var(--accent); font-weight: 600 }
+nav.side a .cnt { font-size: 12px; background: var(--crit-soft); color: var(--crit); border-radius: 10px; padding: 0 7px }
+
+main { padding-block: 20px 40px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); min-width: 0; max-width: 1280px }
+header.top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px }
+h1 { font-size: 24px; margin: 0; letter-spacing: -.01em; text-wrap: balance }
+.sub { color: var(--muted); margin: 2px 0 0 }
+.tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.chip { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 5px 12px; font-size: 13px }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff }
+.example { font-size: 12px; color: var(--warn); background: var(--warn-soft); border-radius: 4px; padding: 3px 8px }
+
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; min-width: 0 }
+.kpi .lbl { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em }
+[dir="rtl"] .kpi .lbl { text-transform: none; letter-spacing: 0 }
+.kpi .val { font-size: 20px; font-weight: 600; margin-top: 4px }
+.kpi .note { font-size: 12px; color: var(--muted); margin-top: 2px }
+.kpi.tiers { border-color: var(--accent); background: var(--accent-soft) }
+.bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 8px; gap: 2px }
+.bar span { display: block }
+
+.cols { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 20px; align-items: start }
+h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: baseline; justify-content: space-between; gap: 8px }
+h2 .muted { font-weight: 400; color: var(--muted); font-size: 13px }
+
+.actions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px }
+.act { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; display: grid; grid-template-columns: 4px 28px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 14px 12px 0; transition: opacity .25s }
+[dir="rtl"] .act { padding: 12px 0 12px 14px }
+.act .stripe { align-self: stretch; border-radius: 0 3px 3px 0 }
+[dir="rtl"] .act .stripe { border-radius: 3px 0 0 3px }
+.act.crit .stripe { background: var(--crit) } .act.warn .stripe { background: var(--warn) } .act.info .stripe { background: var(--accent) }
+.act .rank { font-family: var(--mono); color: var(--muted); font-size: 13px; text-align: center }
+.act .what { min-width: 0 }
+.act .t { font-weight: 600 }
+.act .d { color: var(--muted); font-size: 13px; overflow-wrap: anywhere }
+.tag { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 4px; padding: 1px 6px; margin-inline-end: 6px; vertical-align: 1px }
+.crit .tag { background: var(--crit-soft); color: var(--crit) } .warn .tag { background: var(--warn-soft); color: var(--warn) } .info .tag { background: var(--accent-soft); color: var(--accent) }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end }
+.btn { border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 7px 12px; font-size: 13px; font-weight: 600; white-space: nowrap }
+.btn.ghost { background: transparent; color: var(--accent) }
+.act.done { opacity: .45 }
+.act.done .btns { visibility: hidden }
+.act.done .t { text-decoration: line-through }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 16px }
+.cd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--line) }
+.cd:first-of-type { border-top: 0 }
+.cd .n { font-weight: 600 } .cd .m { color: var(--muted); font-size: 13px }
+.cd .j { font-family: var(--mono); font-weight: 600; font-size: 18px; text-align: end }
+.cd .j.crit { color: var(--crit) } .cd .j.warn { color: var(--warn) }
+.track { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(21, 1fr); gap: 2px; margin-top: 4px }
+.track i { height: 6px; border-radius: 1px; background: var(--line) }
+.track i.p { background: var(--accent) } .track i.t { background: var(--crit) }
+table { width: 100%; border-collapse: collapse; font-size: 13px }
+td, th { padding: 7px 4px; border-top: 1px solid var(--line); text-align: start }
+th { color: var(--muted); font-weight: 500; border-top: 0 }
+td.r, th.r { text-align: end }
+.pill { font-size: 11px; border-radius: 10px; padding: 1px 7px; font-weight: 600 }
+.pill.ok { background: var(--ok-soft); color: var(--ok) } .pill.warn { background: var(--warn-soft); color: var(--warn) } .pill.crit { background: var(--crit-soft); color: var(--crit) }
+.legend { font-size: 12px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; margin-top: 6px }
+.legend b { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-inline-end: 4px }
+
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); inset-inline-start: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; font-size: 14px; max-width: calc(100% - 32px) }
+[dir="rtl"] .toast { transform: translateX(50%) }
+
+@media (max-width: 1100px) { .cols { grid-template-columns: minmax(0, 1fr) } }
+@media (max-width: 860px) {
+  .app { grid-template-columns: minmax(0, 1fr) }
+  nav.side { flex-direction: row; overflow-x: auto; padding: 10px 16px; border-inline-end: 0; border-bottom: 1px solid var(--line) }
+  nav.side .brand { padding: 6px 10px 0 0; white-space: nowrap } nav.side .brand small { display: none }
+  nav.side a { white-space: nowrap }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@media (max-width: 560px) {
+  .act { grid-template-columns: 4px minmax(0, 1fr); row-gap: 8px }
+  .act .rank { display: none }
+  .act .btns { grid-column: 2; justify-content: flex-start }
+  .kpi .val { font-size: 16px }
+  .kpi { padding: 10px }
+}
+@media (prefers-reduced-motion: reduce) { .act { transition: none } }
+</style>
+
+<div class="app">
+  <nav class="side" aria-label="Navigation">
+    <div class="brand" data-i18n="brand">Bureau Léger<small>Cabinet Ben Salah · Agent général</small></div>
+    <a href="#" class="on"><span data-i18n="nav1">Action du Jour</span><span class="cnt" id="navCount">8</span></a>
+    <a href="#"><span data-i18n="nav2">Clients &amp; KYC</span></a>
+    <a href="#"><span data-i18n="nav3">Polices &amp; quittances</span></a>
+    <a href="#"><span data-i18n="nav4">Article 11</span><span class="cnt">3</span></a>
+    <a href="#"><span data-i18n="nav5">Sinistres</span></a>
+    <a href="#"><span data-i18n="nav6">Commissions</span></a>
+    <a href="#"><span data-i18n="nav7">Trésorerie</span></a>
+  </nav>
+
+  <main>
+    <header class="top">
+      <div>
+        <h1 data-i18n="title">Bonjour Mme Ben Salah, 8 actions ce matin</h1>
+        <p class="sub" data-i18n="date">Mercredi 25/11/2026 · temps estimé : 22 min · tout le reste est automatisé</p>
+      </div>
+      <div class="tools">
+        <span class="example" data-i18n="example">Données d'exemple</span>
+        <button class="chip" id="lang-fr" aria-pressed="true">FR</button>
+        <button class="chip" id="lang-ar" aria-pressed="false">عربي</button>
+      </div>
+    </header>
+
+    <section class="kpis" aria-label="Indicateurs">
+      <div class="kpi tiers">
+        <div class="lbl" data-i18n="k1">Compte tiers · à reverser</div>
+        <div class="val num">48 730,250 DT</div>
+        <div class="note" data-i18n="k1n">Échéance compagnie : 30/11/2026</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl" data-i18n="k2">Commissions nettes · novembre</div>
+        <div class="val num">6 412,875 DT</div>
+        <div class="note"><span data-i18n="k2n">Brutes</span> <span class="num">7 544,559</span> · RAS 15 % <span class="num">1 131,684</span></div>
+      </div>
+      <div class="kpi">
+        <div class="lbl" data-i18n="k3">Impayés · balance âgée</div>
+        <div class="val num">21 905,400 DT</div>
+        <div class="bar" aria-hidden="true">
+          <span style="flex:12.4;background:var(--accent)"></span>
+          <span style="flex:6.1;background:var(--warn)"></span>
+          <span style="flex:3.4;background:var(--crit)"></span>
+        </div>
+        <div class="legend"><span><b style="background:var(--accent)"></b>0-30 j</span><span><b style="background:var(--warn)"></b>31-60 j</span><span><b style="background:var(--crit)"></b>&gt;60 j</span></div>
+      </div>
+      <div class="kpi">
+        <div class="lbl" data-i18n="k4">Automatisé cette nuit</div>
+        <div class="val num">37</div>
+        <div class="note" data-i18n="k4n">relances SMS/WhatsApp, 2 bordereaux rapprochés</div>
+      </div>
+    </section>
+
+    <div class="cols">
+      <section aria-labelledby="h-actions">
+        <h2 id="h-actions"><span data-i18n="hA">Actions priorisées</span><span class="muted" data-i18n="hAm">Triées par risque juridique, urgence et montant</span></h2>
+        <ol class="actions" id="actions"></ol>
+      </section>
+
+      <aside>
+        <div class="panel">
+          <h2><span data-i18n="hB">Compte à rebours Article 11</span><span class="muted" data-i18n="hBm">20 jours après envoi LRAR</span></h2>
+          <div id="art11"></div>
+        </div>
+        <div class="panel">
+          <h2><span data-i18n="hC">Chèques et traites</span><span class="muted" data-i18n="hCm">Cette semaine</span></h2>
+          <div style="overflow-x:auto">
+            <table>
+              <thead><tr><th data-i18n="th1">Tireur</th><th data-i18n="th2">Échéance</th><th class="r" data-i18n="th3">Montant</th><th data-i18n="th4">Statut</th></tr></thead>
+              <tbody>
+                <tr><td>Trabelsi Transport SARL</td><td class="num">25/11/2026</td><td class="r num">3 250,000</td><td><span class="pill crit" data-i18n="s1">Rejeté</span></td></tr>
+                <tr><td>Hamdi Mourad</td><td class="num">26/11/2026</td><td class="r num">412,500</td><td><span class="pill warn" data-i18n="s2">À remettre</span></td></tr>
+                <tr><td>Clinique El Amen</td><td class="num">27/11/2026</td><td class="r num">8 900,000</td><td><span class="pill warn" data-i18n="s2">À remettre</span></td></tr>
+                <tr><td>Jaziri Leila</td><td class="num">30/11/2026</td><td class="r num">186,250</td><td><span class="pill ok" data-i18n="s3">En coffre</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="panel">
+          <h2><span data-i18n="hD">Bordereau compagnie · octobre</span><span class="pill warn">3 <span data-i18n="ec">écarts</span></span></h2>
+          <table>
+            <tbody>
+              <tr><td data-i18n="e1">Commission manquante</td><td class="r num">−315,000</td></tr>
+              <tr><td data-i18n="e2">Taux erroné (12 % au lieu de 15 %)</td><td class="r num">−60,000</td></tr>
+              <tr><td data-i18n="e3">Annulation non justifiée</td><td class="r num">−120,000</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+const ACTIONS = [
+  { lvl:'crit', tag:{fr:'Art. 11',ar:'الفصل 11'}, t:{fr:'Suspension demain : Gharbi Sami, auto RC',ar:'تعليق الضمان غدًا: الغربي سامي، مسؤولية مدنية سيارات'}, d:{fr:'Quittance Q-2026-0412 · reste dû 535,300 DT · LRAR envoyée le 05/11/2026',ar:'الوصل Q-2026-0412 · المتبقي 535,300 د.ت · رسالة مضمونة بتاريخ 05/11/2026'}, b:[{fr:'Relancer WhatsApp',ar:'تذكير واتساب'},{fr:'Encaisser',ar:'استخلاص',g:1}], ok:{fr:'Relance WhatsApp envoyée à Gharbi Sami',ar:'تم إرسال التذكير'} },
+  { lvl:'crit', tag:{fr:'Effet rejeté',ar:'صك مرفوض'}, t:{fr:'Chèque rejeté : Trabelsi Transport SARL',ar:'صك مرفوض: شركة الطرابلسي للنقل'}, d:{fr:'3 250,000 DT · flotte 14 véhicules · impayé rouvert, attestations bloquées',ar:'3 250,000 د.ت · أسطول 14 سيارة · إعادة فتح المستحقات'}, b:[{fr:'Mise en demeure FR/AR',ar:'إنذار بالعربية/الفرنسية'},{fr:'Appeler',ar:'اتصال',g:1}], ok:{fr:'Mise en demeure générée (PDF FR + AR)',ar:'تم إنشاء الإنذار'} },
+  { lvl:'crit', tag:{fr:'Réclamation',ar:'تشكّي'}, t:{fr:'Réponse motivée due aujourd’hui : Kefi Nadia',ar:'رد معلل مستحق اليوم: الكافي نادية'}, d:{fr:'Registre R-2026-031 · refus de prise en charge santé · brouillon IA prêt',ar:'السجل R-2026-031 · رفض تكفل صحي · مسودة جاهزة'}, b:[{fr:'Relire et envoyer',ar:'مراجعة وإرسال'}], ok:{fr:'Réponse envoyée et archivée au registre',ar:'تم إرسال الرد'} },
+  { lvl:'warn', tag:{fr:'Art. 11',ar:'الفصل 11'}, t:{fr:'2 mises en demeure LRAR à envoyer',ar:'إنذاران برسالة مضمونة'}, d:{fr:'Mabrouk Ali (MRH, 312,800 DT) · Snoussi Hela (auto, 498,150 DT) · délai de grâce expiré',ar:'مبروك علي · السنوسي هالة · انتهت مهلة الإمهال'}, b:[{fr:'Générer les 2 LRAR',ar:'إنشاء الرسالتين'}], ok:{fr:'2 LRAR prêtes à imprimer · saisir les n° de récépissé après dépôt',ar:'الرسالتان جاهزتان للطباعة'} },
+  { lvl:'warn', tag:{fr:'Reversement',ar:'تحويل'}, t:{fr:'Reversement compagnie dans 5 jours',ar:'تحويل الأقساط للشركة خلال 5 أيام'}, d:{fr:'48 730,250 DT encaissés sur le compte tiers · 63 quittances',ar:'48 730,250 د.ت في حساب الغير · 63 وصلًا'}, b:[{fr:'Préparer le bordereau',ar:'إعداد الكشف'}], ok:{fr:'Bordereau de reversement généré',ar:'تم إنشاء الكشف'} },
+  { lvl:'warn', tag:{fr:'Bordereau',ar:'كشف'}, t:{fr:'3 écarts de commission : −495,000 DT',ar:'3 فوارق في العمولات: −495,000 د.ت'}, d:{fr:'Bordereau octobre · 1 manquante, 1 taux erroné, 1 annulation non justifiée',ar:'كشف أكتوبر'}, b:[{fr:'Réclamer à la compagnie',ar:'مطالبة الشركة'},{fr:'Détail',ar:'التفاصيل',g:1}], ok:{fr:'Réclamation envoyée avec le détail des 3 lignes',ar:'تم إرسال المطالبة'} },
+  { lvl:'info', tag:{fr:'KYC',ar:'هوية'}, t:{fr:'CIN expirée : Ayari Mehdi',ar:'بطاقة تعريف منتهية: العياري مهدي'}, d:{fr:'Expirée le 18/11/2026 · renouvellement de police le 10/12/2026',ar:'انتهت في 18/11/2026'}, b:[{fr:'Demander par SMS',ar:'طلب عبر إرسالية'}], ok:{fr:'Lien de dépôt sécurisé envoyé par SMS',ar:'تم إرسال الرابط'} },
+  { lvl:'info', tag:{fr:'Renouvellement',ar:'تجديد'}, t:{fr:'4 renouvellements à J-7 · 2 visites techniques à J-15',ar:'4 تجديدات و2 فحوص فنية'}, d:{fr:'Relances automatiques déjà parties ; 1 client sans réponse',ar:'أُرسلت التذكيرات آليًا'}, b:[{fr:'Voir la liste',ar:'عرض القائمة',g:1}], ok:{fr:'Liste ouverte',ar:'تم الفتح'} },
+];
+const ART11 = [
+  { n:'Gharbi Sami', m:{fr:'Auto RC · LRAR 05/11 · suspension 26/11',ar:'سيارة · تعليق 26/11'}, j:1 },
+  { n:'Bouazizi Rym', m:{fr:'Santé groupe · LRAR 10/11 · suspension 01/12',ar:'صحة جماعية · تعليق 01/12'}, j:6 },
+  { n:'Dridi Karim', m:{fr:'MR Pro · LRAR 19/11 · suspension 10/12',ar:'متعدد المخاطر · تعليق 10/12'}, j:15 },
+];
+const T = {
+  fr: { brand:'Bureau Léger<small>Cabinet Ben Salah · Agent général</small>', nav1:'Action du Jour', nav2:'Clients & KYC', nav3:'Polices & quittances', nav4:'Article 11', nav5:'Sinistres', nav6:'Commissions', nav7:'Trésorerie',
+    title:'Bonjour Mme Ben Salah, 8 actions ce matin', date:'Mercredi 25/11/2026 · temps estimé : 22 min · tout le reste est automatisé', example:"Données d'exemple",
+    k1:'Compte tiers · à reverser', k1n:'Échéance compagnie : 30/11/2026', k2:'Commissions nettes · novembre', k2n:'Brutes', k3:'Impayés · balance âgée', k4:'Automatisé cette nuit', k4n:'relances SMS/WhatsApp, 2 bordereaux rapprochés',
+    hA:'Actions priorisées', hAm:'Triées par risque juridique, urgence et montant', hB:'Compte à rebours Article 11', hBm:'20 jours après envoi LRAR', hC:'Chèques et traites', hCm:'Cette semaine',
+    th1:'Tireur', th2:'Échéance', th3:'Montant', th4:'Statut', s1:'Rejeté', s2:'À remettre', s3:'En coffre', hD:'Bordereau compagnie · octobre', ec:'écarts', e1:'Commission manquante', e2:'Taux erroné (12 % au lieu de 15 %)', e3:'Annulation non justifiée', jours:'j', left: n => n===1 ? 'Suspension demain (J+21)' : `${n} jours avant suspension` },
+  ar: { brand:'المكتب الخفيف<small>مكتب بن صالح · وكيل عام</small>', nav1:'مهام اليوم', nav2:'الحرفاء والهوية', nav3:'العقود والوصولات', nav4:'الفصل 11', nav5:'الحوادث', nav6:'العمولات', nav7:'الخزينة',
+    title:'صباح الخير السيدة بن صالح، 8 مهام هذا الصباح', date:'الأربعاء 25/11/2026 · الوقت المقدّر: 22 دقيقة · البقية آلية', example:'بيانات توضيحية',
+    k1:'حساب الغير · للتحويل', k1n:'أجل الشركة: 30/11/2026', k2:'العمولات الصافية · نوفمبر', k2n:'الخام', k3:'المستحقات · حسب الأقدمية', k4:'أُنجز آليًا هذه الليلة', k4n:'تذكيرات وكشفان مطابقان',
+    hA:'المهام حسب الأولوية', hAm:'حسب الخطر القانوني والاستعجال والمبلغ', hB:'العد التنازلي للفصل 11', hBm:'20 يومًا بعد الرسالة المضمونة', hC:'الصكوك والكمبيالات', hCm:'هذا الأسبوع',
+    th1:'الساحب', th2:'الأجل', th3:'المبلغ', th4:'الحالة', s1:'مرفوض', s2:'للإيداع', s3:'في الخزنة', hD:'كشف الشركة · أكتوبر', ec:'فوارق', e1:'عمولة ناقصة', e2:'نسبة خاطئة (12% بدل 15%)', e3:'إلغاء غير مبرر', jours:'ي', left: n => n===1 ? 'التعليق غدًا' : `${n} أيام قبل التعليق` },
+};
+let lang = 'fr';
+const done = new Set();
+const el = (h) => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
+function render() {
+  const L = T[lang];
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  document.querySelectorAll('[data-i18n]').forEach(n => { const v = L[n.dataset.i18n]; if (typeof v === 'string') n.innerHTML = v; });
+  const ol = document.getElementById('actions'); ol.innerHTML = '';
+  ACTIONS.forEach((a, i) => {
+    const li = el(`<li class="act ${a.lvl}${done.has(i) ? ' done' : ''}"><span class="stripe"></span><span class="rank">${i+1}</span>
+      <div class="what"><div class="t"><span class="tag">${a.tag[lang]}</span>${a.t[lang]}</div><div class="d">${a.d[lang]}</div></div>
+      <div class="btns"></div></li>`);
+    a.b.forEach((b, k) => {
+      const btn = el(`<button class="btn${b.g ? ' ghost' : ''}" type="button">${b[lang]}</button>`);
+      btn.addEventListener('click', () => { if (k === 0) { done.add(i); toast(a.ok[lang]); render(); } else toast(b[lang] + ' …'); });
+      li.querySelector('.btns').append(btn);
+    });
+    ol.append(li);
+  });
+  document.getElementById('navCount').textContent = ACTIONS.length - done.size;
+  const box = document.getElementById('art11'); box.innerHTML = '';
+  ART11.forEach(c => {
+    const elapsed = 21 - c.j;
+    const cells = Array.from({length:21}, (_, k) => `<i class="${k < elapsed ? 'p' : (k === 20 ? 't' : '')}"></i>`).join('');
+    box.append(el(`<div class="cd"><div><div class="n">${c.n}</div><div class="m">${c.m[lang]}</div></div>
+      <div class="j ${c.j <= 1 ? 'crit' : c.j <= 7 ? 'warn' : ''}" title="${L.left(c.j)}">${c.j} ${L.jours}</div>
+      <div class="track" aria-label="${L.left(c.j)}">${cells}</div></div>`));
+  });
+  document.getElementById('lang-fr').setAttribute('aria-pressed', lang === 'fr');
+  document.getElementById('lang-ar').setAttribute('aria-pressed', lang === 'ar');
+}
+let tt;
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 2600); }
+document.getElementById('lang-fr').onclick = () => { lang = 'fr'; render(); };
+document.getElementById('lang-ar').onclick = () => { lang = 'ar'; render(); };
+render();
+</script>

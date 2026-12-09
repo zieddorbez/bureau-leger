@@ -1,0 +1,21 @@
+# Essai local (localhost), en complément de docker-compose.yml :
+#   sh deploiement/local.sh
+# Ajoute Mailpit, une boîte de réception de test : les courriels d'inscription et de mot de passe
+# oublié n'en sortent jamais et se lisent sur http://localhost:${PORT_COURRIELS:-8025}.
+services:
+  mailpit:
+    image: axllent/mailpit:v1.21
+    restart: unless-stopped
+    ports: ["127.0.0.1:${PORT_COURRIELS:-8025}:8025"]
+
+  api:
+    environment:
+      SMTP_URL: smtp://mailpit:1025
+      COURRIEL_EXPEDITEUR: Bureau Léger (essai local) <essai@localhost>
+    depends_on:
+      mailpit: { condition: service_started }
+
+  caddy:
+    # En local : seul le site en https, publié sur cette machine uniquement (pas de redirection http).
+    ports: !override
+      - "127.0.0.1:${PORT_HTTPS:-8443}:${PORT_HTTPS:-8443}"
