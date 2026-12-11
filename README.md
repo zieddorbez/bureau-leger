@@ -183,7 +183,7 @@ Hypothèses de la tranche 8, à vérifier : préfixes mobiles tunisiens 2, 4, 5 
 
 ## Ce qu'ajoute la tranche 9 : mise en ligne
 
-Guide complet : [docs/mise-en-ligne.md](docs/mise-en-ligne.md). **Essai sur son ordinateur : `sh deploiement/local.sh`, puis https://localhost:8443** (courriels de test sur http://localhost:8025). En résumé :
+Guide complet : [docs/mise-en-ligne.md](docs/mise-en-ligne.md). **Essai sur son ordinateur : `sh deploiement/local.sh` (sous Windows, dans PowerShell : `powershell -ExecutionPolicy Bypass -File deploiement\local.ps1`), puis https://localhost:8443** (courriels de test sur http://localhost:8025). En résumé :
 
 | Domaine | Fonctionnel |
 |---|---|

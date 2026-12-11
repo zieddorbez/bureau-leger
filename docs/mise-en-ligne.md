@@ -6,8 +6,20 @@ Taille indicative pour les premiers cabinets : 2 processeurs, 4 Go de mémoire, 
 
 ## 0. Essai sur votre ordinateur (localhost)
 
-Prérequis : Docker Desktop (Windows, macOS) ou Docker sous Linux, et une copie du projet. Dans un terminal, à la
-racine du projet (sous Windows : Git Bash ou WSL) :
+Prérequis : Docker Desktop (Windows, macOS) ou Docker sous Linux, démarré, et une copie du projet.
+
+**Windows** : dans PowerShell, à la racine du projet :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploiement\local.ps1          # 1er lancement (quelques minutes)
+powershell -ExecutionPolicy Bypass -File deploiement\local.ps1 demo     # facultatif : cabinet de démonstration
+powershell -ExecutionPolicy Bypass -File deploiement\local.ps1 arret    # arrêter ; les données restent
+```
+
+Si le projet a été cloné sous Windows avant le 12/12/2026, le recloner : les scripts avaient pris des fins de
+ligne Windows (CRLF) qui les empêchaient de tourner dans Docker. Le fichier `.gitattributes` l'évite désormais.
+
+**macOS, Linux** (ou Git Bash / WSL sous Windows) :
 
 ```sh
 sh deploiement/local.sh          # 1er lancement : crée deploiement/.env, construit les images (quelques minutes)

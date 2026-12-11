@@ -38,6 +38,8 @@ COPY --from=construction /app/apps/api/package.json apps/api/package.json
 COPY --from=construction /app/apps/api/dist apps/api/dist
 COPY --from=construction /app/apps/api/prisma apps/api/prisma
 COPY deploiement/demarrer-api.sh /usr/local/bin/demarrer-api
+# Retire les fins de ligne Windows (CRLF) si le dépôt a été cloné sous Windows sans .gitattributes.
+RUN sed -i 's/\r$//' /usr/local/bin/demarrer-api
 RUN mkdir -p /donnees/stockage && chown -R node:node /donnees
 WORKDIR /app/apps/api
 USER node

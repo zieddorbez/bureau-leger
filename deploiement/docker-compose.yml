@@ -86,7 +86,8 @@ services:
       - ./sauvegarde.sh:/sauvegarde.sh:ro
       - ${DOSSIER_SAUVEGARDES:-./sauvegardes}:/sauvegardes
       - stockage:/stockage:ro
-    entrypoint: ["sh", "/sauvegarde.sh", "boucle"]
+    # tr retire d'éventuelles fins de ligne Windows (CRLF) du script monté.
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /sauvegarde.sh > /tmp/sauvegarde.sh && exec sh /tmp/sauvegarde.sh boucle"]
 
 volumes:
   base:

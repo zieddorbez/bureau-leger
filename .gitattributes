@@ -1,0 +1,10 @@
+# Les fichiers exécutés dans les conteneurs Linux doivent garder des fins de ligne LF,
+# même quand le dépôt est cloné sous Windows (core.autocrlf=true).
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+# Les bordereaux d'exemple gardent les fins de ligne CRLF des exports de compagnies.
+*.csv -text
